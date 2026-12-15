@@ -40,6 +40,10 @@ type XAIModel = internalconfig.XAIModel
 type MetaKey = internalconfig.MetaKey
 type MetaModel = internalconfig.MetaModel
 type ClaudeKey = internalconfig.ClaudeKey
+
+// CreditBudget and BudgetPrice describe operator-supplied upstream cost estimates.
+type CreditBudget = internalconfig.CreditBudget
+type BudgetPrice = internalconfig.BudgetPrice
 type VertexCompatKey = internalconfig.VertexCompatKey
 type VertexCompatModel = internalconfig.VertexCompatModel
 type OpenAICompatibility = internalconfig.OpenAICompatibility

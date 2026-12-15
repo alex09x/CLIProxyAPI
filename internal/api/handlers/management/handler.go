@@ -37,6 +37,7 @@ const attemptMaxIdleTime = 2 * time.Hour
 
 // Handler aggregates config reference, persistence path and helpers.
 type Handler struct {
+	providerBudgets         *budgetObserver
 	cfg                     *config.Config
 	configFilePath          string
 	mu                      sync.Mutex
@@ -86,6 +87,7 @@ func NewHandler(cfg *config.Config, configFilePath string, manager *coreauth.Man
 		allowRemoteOverride: envSecret != "",
 		envSecret:           envSecret,
 	}
+	h.initProviderBudgets()
 	h.startAttemptCleanup()
 	return h
 }

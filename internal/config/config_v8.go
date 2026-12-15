@@ -291,6 +291,9 @@ func (cfg *Config) UnmarshalYAML(node *yaml.Node) error {
 	if errValidate := decoded.Models.Validate(); errValidate != nil {
 		return errValidate
 	}
+	if errBudget := validateCreditBudgets(decoded.ClaudeKey, decoded.CodexKey); errBudget != nil {
+		return errBudget
+	}
 	*cfg = Config(decoded)
 	cfg.ServerID = id
 	cfg.SyncServerResponseCompression()
@@ -1273,6 +1276,9 @@ func ValidateV8Config(data []byte) error {
 	}
 	if errModels := cfg.Models.Validate(); errModels != nil {
 		return errModels
+	}
+	if errBudget := validateCreditBudgets(cfg.ClaudeKey, cfg.CodexKey); errBudget != nil {
+		return errBudget
 	}
 	if errAntigravity := cfg.Antigravity.Validate(); errAntigravity != nil {
 		return errAntigravity
