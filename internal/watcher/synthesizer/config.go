@@ -223,6 +223,9 @@ func (s *ConfigSynthesizer) synthesizeClaudeKeys(ctx *SynthesisContext) []*corea
 			attrs["api_key"] = key
 		}
 		metadata := map[string]any{}
+		if ck.CreditBudget != nil && ck.CreditBudget.SharedPool {
+			attrs["provider_budget_pool"] = "true"
+		}
 		if ck.DisableCooling != nil {
 			metadata["disable_cooling"] = *ck.DisableCooling
 		}
@@ -313,6 +316,9 @@ func (s *ConfigSynthesizer) synthesizeCodexStyleKeys(ctx *SynthesisContext, entr
 			attrs["api_key"] = key
 		}
 		metadata := map[string]any{}
+		if provider == "codex" && entry.CreditBudget != nil && entry.CreditBudget.SharedPool {
+			attrs["provider_budget_pool"] = "true"
+		}
 		if entry.DisableCooling != nil {
 			metadata["disable_cooling"] = *entry.DisableCooling
 		}

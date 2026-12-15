@@ -61,6 +61,48 @@ func TestProviderBudgetSelectedCredentialAndSanitization(t *testing.T) {
 	}
 }
 
+func TestSharedBudgetSelectedAccountActualModelTokens(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			in, out := 3.0, 15.0
+			b := &config.CreditBudget{ID: uuid.NewString(), SharedPool: true, BudgetUSD: 200, BalanceUSD: 18, AsOf: "2020-01-01T00:00:00Z", Prices: map[string]config.BudgetPrice{"actual": {Input: &in, Output: &out}}}
+			other := *b
+			other.ID = uuid.NewString()
+			cfg := &config.Config{}
+			if provider == "claude" {
+				cfg.ClaudeKey = []config.ClaudeKey{{APIKey: "synthetic-chosen", BaseURL: "https://example.invalid", CreditBudget: b}, {APIKey: "synthetic-other", CreditBudget: &other}}
+			} else {
+				cfg.CodexKey = []config.CodexKey{{APIKey: "synthetic-chosen", BaseURL: "https://example.invalid", CreditBudget: b}, {APIKey: "synthetic-other", CreditBudget: &other}}
+			}
+			manager := coreauth.NewManager(nil, nil, nil)
+			manager.SetConfig(cfg)
+			_, err := manager.Register(context.Background(), &coreauth.Auth{ID: "chosen", Provider: provider, Attributes: map[string]string{"api_key": "synthetic-chosen", "base_url": "https://example.invalid", "config_index": "0", "source": "config:" + provider + "[synthetic]"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &Handler{cfg: cfg, authManager: manager}
+			h.initProviderBudgets()
+			r := usage.Record{RequestID: uuid.NewString(), AuthID: "chosen", APIKey: "unknown-client", Model: "alias", ResponseModel: "actual", RequestedAt: time.Now(), Detail: usage.Detail{TokenBreakdown: usage.NewSubsetTokenBreakdown(1000000, 0, 0, 1000000, 0, 2000000)}}
+			h.providerBudgets.HandleUsage(context.Background(), r)
+			got, err := h.providerBudgets.ledger.Snapshot(b, provider, time.Now())
+			if err != nil || got.BalanceUSD != 0 || got.SpentUSD != 18 || got.UnpricedRequests != 0 {
+				t.Fatalf("chosen usage: %+v %v", got, err)
+			}
+			if _, eligible := h.providerBudgets.ledger.Eligibility(b, provider, "actual", time.Now()); eligible {
+				t.Fatal("usage ledger did not exhaust eligibility")
+			}
+			r.AuthID = ""
+			r.APIKey = "synthetic-other"
+			r.RequestID = uuid.NewString()
+			h.providerBudgets.HandleUsage(context.Background(), r)
+			untouched, err := h.providerBudgets.ledger.Snapshot(&other, provider, time.Now())
+			if err != nil || untouched.SpentUSD != 0 {
+				t.Fatal("client key charged another upstream")
+			}
+		})
+	}
+}
+
 func TestProviderBudgetManagementPatchRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	raw := `config-version: 8

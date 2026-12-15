@@ -519,6 +519,14 @@ func (m *Manager) filterExecutionModelsForRequest(ctx context.Context, auth *Aut
 	now := time.Now()
 	out := make([]string, 0, len(candidates))
 	for _, upstreamModel := range candidates {
+		if !m.sharedBudgetAllows(auth, routeModel) {
+			continue
+		}
+		if b := configuredPoolBudget(m.runtimeConfigSnapshot(), auth); b != nil && b.SharedPool {
+			if _, eligible := m.providerBudgetLedger.Load().Eligibility(b, auth.Provider, thinking.ParseSuffix(upstreamModel).ModelName, now); !eligible {
+				continue
+			}
+		}
 		stateModel := m.stateModelForExecution(auth, routeModel, upstreamModel, pooled)
 		blocked, _, _ := isAuthBlockedForModelForRequest(ctx, auth, stateModel, now, clientHeaders...)
 		if blocked {

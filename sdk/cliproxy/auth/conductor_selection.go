@@ -1079,6 +1079,9 @@ func (m *Manager) availableAuthsForRouteModelForRequest(ctx context.Context, aut
 	unauthorizedCount := 0
 	var earliest time.Time
 	for _, candidate := range auths {
+		if !m.sharedBudgetAllows(candidate, routeModel) {
+			continue
+		}
 		checkModel := m.selectionModelForAuth(candidate, routeModel)
 		blocked, reason, next := isAuthBlockedForModelForRequest(ctx, candidate, checkModel, now, clientHeaders...)
 		if !blocked {
@@ -1360,6 +1363,9 @@ func schedulerSafeAttributes(src map[string]string) map[string]string {
 	}
 	out := make(map[string]string, len(src))
 	for key, value := range src {
+		if strings.HasPrefix(strings.ToLower(key), "qp_") {
+			continue
+		}
 		if schedulerAttributeSensitive(key) {
 			continue
 		}
@@ -1473,6 +1479,19 @@ func (m *Manager) pickViaBuiltinScheduler(ctx context.Context, strategy schedule
 		return nil, false, nil
 	}
 	providerKey := strings.ToLower(strings.TrimSpace(provider))
+	// Builtin delegation operates on scheduler shards, not the plugin candidate
+	// list. Carry host eligibility and exact route restrictions into that shard.
+	excluded := make(map[string]struct{})
+	for _, a := range m.List() {
+		if a.AuthKind() != AuthKindAPIKey || (a.Provider != "claude" && a.Provider != "codex") {
+			continue
+		}
+		b := configuredPoolBudget(m.runtimeConfigSnapshot(), a)
+		if !m.sharedBudgetAllows(a, model) || (b != nil && b.SharedPool && !m.authSupportsRouteModel(registry.GetGlobalRegistry(), a, model)) {
+			excluded[a.ID] = struct{}{}
+		}
+	}
+	tried = mergeTriedAuthIDs(tried, excluded)
 	var selected *Auth
 	var errPick error
 	beforeVer := m.syncedVersion.Load()
@@ -1492,6 +1511,9 @@ func (m *Manager) pickViaBuiltinScheduler(ctx context.Context, strategy schedule
 	}
 	if selected == nil {
 		return nil, true, &Error{Code: "auth_not_found", Message: "selector returned no auth"}
+	}
+	if !m.sharedBudgetAllows(selected, model) {
+		return nil, true, &Error{Code: "auth_unavailable", Message: "selected credential is ineligible"}
 	}
 	return selected, true, nil
 }
@@ -1581,7 +1603,7 @@ func (m *Manager) pickViaPluginScheduler(ctx context.Context, scheduler PluginSc
 		Model:      model,
 		Stream:     opts.Stream,
 		Options:    schedulerOptions(opts),
-		Candidates: schedulerAuthCandidates(candidates),
+		Candidates: m.schedulerBudgetCandidates(candidates, model),
 	}
 	resp, handled, errPick := scheduler.PickAuth(ctx, req)
 	if ctx != nil {
@@ -1614,6 +1636,9 @@ func (m *Manager) pickViaPluginScheduler(ctx context.Context, scheduler PluginSc
 		))
 	}
 	if selected := pickSchedulerAuthByID(candidates, resp.AuthID); selected != nil {
+		if _, denied := excluded[selected.ID]; denied || !m.sharedBudgetAllows(selected, model) {
+			return nil, true, excluded, &Error{Code: "auth_unavailable", Message: "selected credential is ineligible"}
+		}
 		keepSelectionID = true
 		return selected, true, nil, nil
 	}
@@ -1631,6 +1656,9 @@ func (m *Manager) pickViaPluginScheduler(ctx context.Context, scheduler PluginSc
 }
 
 func (m *Manager) authSupportsRouteModel(registryRef *registry.ModelRegistry, auth *Auth, routeModel string) bool {
+	if auth != nil && !m.sharedBudgetAllows(auth, routeModel) {
+		return false
+	}
 	if registryRef == nil || auth == nil {
 		return true
 	}
@@ -2499,7 +2527,7 @@ func (m *Manager) useSchedulerFastPath() bool {
 	if m == nil || m.scheduler == nil {
 		return false
 	}
-	return isBuiltInSelector(m.Selector())
+	return !m.hasSharedBudgetPools() && isBuiltInSelector(m.Selector())
 }
 
 func shouldRetrySchedulerPick(err error) bool {

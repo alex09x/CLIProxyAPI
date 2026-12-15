@@ -222,6 +222,9 @@ func (h *Handler) SetAuthManager(manager *coreauth.Manager) {
 	h.mu.Lock()
 	if h.authManager != manager {
 		h.authManager = manager
+		if manager != nil && h.providerBudgets != nil {
+			manager.SetProviderBudgetLedger(h.providerBudgets.ledger)
+		}
 	}
 	h.mu.Unlock()
 }

@@ -26,6 +26,9 @@ func (h *Handler) initProviderBudgets() {
 	}
 	h.providerBudgets = &budgetObserver{h, providerbudget.Open(path)}
 	usage.RegisterNamedPlugin("provider-budgets", h.providerBudgets)
+	if h.authManager != nil {
+		h.authManager.SetProviderBudgetLedger(h.providerBudgets.ledger)
+	}
 }
 
 // HandleUsage resolves the selected upstream credential, never the client APIKey.

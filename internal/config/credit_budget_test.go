@@ -21,6 +21,7 @@ api-keys:
       keys:
         - api-key: test-key
           credit-budget:
+            shared-pool: true
             id: f1560878-0d1f-4524-b103-dac768e74af0
             budget-usd: 200
             balance-usd: 0
@@ -40,7 +41,7 @@ api-keys:
 				return c.CodexKey[0].CreditBudget
 			}
 			b := get(cfg)
-			if b == nil || b.BalanceUSD != 0 {
+			if b == nil || b.BalanceUSD != 0 || !b.SharedPool {
 				t.Fatal("zero budget lost")
 			}
 			path := filepath.Join(t.TempDir(), "config.yaml")

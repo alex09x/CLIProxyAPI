@@ -13,6 +13,7 @@ import (
 // CreditBudget is an operator's estimate, never a confirmed vendor balance.
 // A pointer on the key distinguishes an unset budget from a zero balance.
 type CreditBudget struct {
+	SharedPool bool                   `yaml:"shared-pool,omitempty" json:"shared-pool,omitempty"`
 	ID         string                 `yaml:"id" json:"id"`
 	BudgetUSD  float64                `yaml:"budget-usd" json:"budget-usd"`
 	BalanceUSD float64                `yaml:"balance-usd" json:"balance-usd"`
