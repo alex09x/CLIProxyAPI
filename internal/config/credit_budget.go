@@ -18,6 +18,8 @@ type CreditBudget struct {
 	BalanceUSD float64                `yaml:"balance-usd" json:"balance-usd"`
 	AsOf       string                 `yaml:"as-of" json:"as-of"`
 	ResetDate  string                 `yaml:"reset-date,omitempty" json:"reset-date,omitempty"`
+	ResetTime  string                 `yaml:"reset-time,omitempty" json:"reset-time,omitempty"`
+	ResetZone  string                 `yaml:"reset-zone,omitempty" json:"reset-zone,omitempty"`
 	Prices     map[string]BudgetPrice `yaml:"prices,omitempty" json:"prices,omitempty"`
 }
 
@@ -52,10 +54,8 @@ func (b *CreditBudget) Validate() error {
 	if _, err := time.Parse(time.RFC3339, b.AsOf); err != nil || !strings.HasSuffix(b.AsOf, "Z") {
 		return fmt.Errorf("credit-budget: as-of must be RFC3339 UTC")
 	}
-	if b.ResetDate != "" {
-		if _, err := time.Parse("2006-01-02", b.ResetDate); err != nil {
-			return fmt.Errorf("credit-budget: reset-date must be YYYY-MM-DD")
-		}
+	if _, err := b.RenewalAnchor(); err != nil {
+		return err
 	}
 	for _, p := range b.Prices {
 		if p.Input == nil || p.Output == nil {
@@ -68,6 +68,35 @@ func (b *CreditBudget) Validate() error {
 		}
 	}
 	return nil
+}
+
+// RenewalAnchor keeps date-only configurations at midnight on the proxy.
+func (b *CreditBudget) RenewalAnchor() (time.Time, error) {
+	if b.ResetDate == "" {
+		if b.ResetTime != "" || b.ResetZone != "" {
+			return time.Time{}, fmt.Errorf("credit-budget: a renewal time requires a reset-date")
+		}
+		return time.Time{}, nil
+	}
+	loc := time.Local
+	if b.ResetZone != "" {
+		zone, err := time.LoadLocation(b.ResetZone)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("credit-budget: invalid reset-zone")
+		}
+		loc = zone
+	}
+	clock := b.ResetTime
+	if clock == "" {
+		clock = "00:00"
+	}
+	const layout = "2006-01-02 15:04"
+	raw := b.ResetDate + " " + clock
+	t, err := time.ParseInLocation(layout, raw, loc)
+	if err != nil || t.Format(layout) != raw {
+		return time.Time{}, fmt.Errorf("credit-budget: expected a valid YYYY-MM-DD and HH:MM")
+	}
+	return t, nil
 }
 
 func validateCreditBudgets(claude []ClaudeKey, codex []CodexKey) error {

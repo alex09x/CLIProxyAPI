@@ -79,6 +79,33 @@ func TestBudgetDurableDuplicatesManualAndNoDate(t *testing.T) {
 	}
 }
 
+func TestBudgetRenewalAtLocalMinute(t *testing.T) {
+	for _, tc := range []struct{ date, clock, instant string }{
+		{"2026-12-23", "09:06", "2026-12-23T17:06:00Z"},
+		{"2027-01-09", "16:04", "2027-01-10T00:04:00Z"},
+	} {
+		b := budget()
+		b.AsOf = "2026-12-15T00:00:00Z"
+		b.ResetDate, b.ResetTime, b.ResetZone = tc.date, tc.clock, "America/Los_Angeles"
+		l := Open("")
+		at := instant(tc.instant)
+		before := at.Add(-time.Second)
+		observe(t, l, b, record(1, before), before)
+		s := snapshot(t, l, b, before)
+		if s.BalanceUSD != 154.25 || s.NextResetAt == nil || !s.NextResetAt.Equal(at) {
+			t.Fatalf("early reset or incorrect zone: %+v", s)
+		}
+		if snapshot(t, l, b, at).BalanceUSD != 200 {
+			t.Fatal("minute boundary missed")
+		}
+		observe(t, l, b, record(2, at), at)
+		s = snapshot(t, l, b, at.Add(time.Minute))
+		if s.BalanceUSD != 198 || s.NextResetAt.Format("15:04") != tc.clock {
+			t.Fatal("reset twice or lost the local time")
+		}
+	}
+}
+
 func TestBudgetMonthEndAndStaleRequests(t *testing.T) {
 	b := budget()
 	b.ResetDate = "2026-01-31"

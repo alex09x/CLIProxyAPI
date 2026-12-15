@@ -89,13 +89,17 @@ func monthly(anchor time.Time, year int, month time.Month) time.Time {
 	if day > last {
 		day = last
 	}
-	return time.Date(year, month, day, 0, 0, 0, 0, anchor.Location())
+	return time.Date(year, month, day, anchor.Hour(), anchor.Minute(), 0, 0, anchor.Location())
 }
 
 func (l *Ledger) current(b *config.CreditBudget, now time.Time) (*state, *time.Time, bool) {
 	s := l.states[b.ID]
 	newBaseline := s == nil || s.AsOf != b.AsOf || s.Balance != b.BalanceUSD
-	changed := newBaseline || s.Budget != b.BudgetUSD || s.Reset != b.ResetDate
+	schedule := b.ResetDate
+	if b.ResetTime != "" || b.ResetZone != "" {
+		schedule += " " + b.ResetTime + " " + b.ResetZone
+	}
+	changed := newBaseline || s.Budget != b.BudgetUSD || s.Reset != schedule
 	if newBaseline {
 		asOf, _ := time.Parse(time.RFC3339, b.AsOf)
 		s = &state{AsOf: b.AsOf, Budget: b.BudgetUSD, Balance: b.BalanceUSD, Reset: b.ResetDate, Period: asOf, Seen: map[string]bool{}}
@@ -103,15 +107,18 @@ func (l *Ledger) current(b *config.CreditBudget, now time.Time) (*state, *time.T
 	}
 	// Editing the allowance or schedule is not a fresh balance measurement.
 	s.Budget = b.BudgetUSD
-	s.Reset = b.ResetDate
+	s.Reset = schedule
 	if s.Seen == nil {
 		s.Seen = map[string]bool{}
 	}
 	if b.ResetDate == "" {
 		return s, nil, changed
 	}
-	anchor, _ := time.ParseInLocation("2006-01-02", b.ResetDate, time.Local)
-	local := now.In(time.Local)
+	anchor, err := b.RenewalAnchor()
+	if err != nil {
+		return s, nil, changed
+	}
+	local := now.In(anchor.Location())
 	due := monthly(anchor, local.Year(), local.Month())
 	if due.After(now) {
 		due = monthly(anchor, local.Year(), local.Month()-1)

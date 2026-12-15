@@ -75,6 +75,30 @@ api-keys:
 	}
 }
 
+func TestCreditBudgetResetTime(t *testing.T) {
+	b := CreditBudget{ID: "f1560878-0d1f-4524-b103-dac768e74af0", AsOf: "2026-12-15T00:00:00Z"}
+	b.ResetTime = "09:06"
+	if b.Validate() == nil {
+		t.Fatal("time requires a date")
+	}
+	b.ResetDate = "2026-12-23"
+	for _, clock := range []string{"9:6", "24:00", "09:60", "16:04:00"} {
+		b.ResetTime = clock
+		if b.Validate() == nil {
+			t.Fatalf("invalid clock accepted: %s", clock)
+		}
+	}
+	b.ResetTime = "09:06"
+	b.ResetZone = "Not/A-zone"
+	if b.Validate() == nil {
+		t.Fatal("invalid zone accepted")
+	}
+	b.ResetZone = "America/Los_Angeles"
+	if err := b.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCreditBudgetValidation(t *testing.T) {
 	for _, value := range []string{
 		`{id: secret, budget-usd: 200, balance-usd: 0, as-of: "2026-12-15T00:00:00Z"}`,
